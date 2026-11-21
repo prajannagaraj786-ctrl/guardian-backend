@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Guardian - Parent Control Dashboard</title>
+  <!-- Leaflet Map CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Top Navigation -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon"><i class="fa-solid fa-shield-halved"></i></div>
+        <div class="brand-text">
+          <h1>Guardian</h1>
+          <span class="badge">Parental Control Suite</span>
+        </div>
+      </div>
+
+      <div class="device-selector">
+        <label for="deviceSelect"><i class="fa-solid fa-mobile-screen"></i> Child Device:</label>
+        <select id="deviceSelect">
+          <option value="">No paired devices</option>
+        </select>
+        <button id="btnPairNew" class="btn btn-secondary"><i class="fa-solid fa-plus"></i> Pair New</button>
+      </div>
+
+      <div class="topbar-status">
+        <div id="parentAuthStatus" style="display: flex; align-items: center; gap: 10px; margin-right: 15px;">
+          <span id="parentNameDisplay" style="font-size: 0.85rem; color: var(--text-secondary);">Not logged in</span>
+          <button id="btnAuthAction" class="btn btn-secondary" style="padding: 5px 12px; font-size: 0.8rem;">Login</button>
+        </div>
+        <span id="connectionBadge" class="status-indicator online">
+          <span class="dot"></span> Live Sync Active
+        </span>
+      </div>
+    </header>
+
+    <!-- Emergency SOS Alert Banner (Hidden by default, shown on alert) -->
+    <div id="sosBanner" class="sos-banner hidden">
+      <div class="sos-content">
+        <div class="sos-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
+        <div class="sos-text">
+          <h2 id="sosTitle">EMERGENCY SOS TRIGGERED!</h2>
+          <p id="sosDetails">Alex triggered an emergency alert. Exact GPS location captured.</p>
+          <div class="sos-meta">
+            <span id="sosTime"><i class="fa-regular fa-clock"></i> Just now</span>
+            <span id="sosCoords"><i class="fa-solid fa-location-crosshairs"></i> 37.7749, -122.4194</span>
+          </div>
+        </div>
+        <div class="sos-actions">
+          <a id="btnNavigateMaps" href="#" target="_blank" class="btn btn-emergency">
+            <i class="fa-solid fa-diamond-turn-right"></i> Open Navigation
+          </a>
+          <button id="btnDismissSos" class="btn btn-light">Resolve & Clear</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Dashboard Grid -->
+    <main class="dashboard-grid">
+      <!-- Left Column: Map & Live Tracking -->
+      <section class="card map-card">
+        <div class="card-header">
+          <div class="header-title">
+            <i class="fa-solid fa-map-location-dot"></i>
+            <div>
+              <h3>Real-Time GPS Location</h3>
+              <p class="subtitle" id="lastSeenText">Updating live via high-accuracy GPS</p>
+            </div>
+          </div>
+          <div class="card-controls">
+            <button id="btnRefreshLocation" class="btn btn-icon" title="Request Instant Location Fix">
+              <i class="fa-solid fa-rotate-right"></i>
+            </button>
+          </div>
+        </div>
+
+        <div id="map" class="map-container"></div>
+
+        <div class="telemetry-bar">
+          <div class="telemetry-item">
+            <i class="fa-solid fa-battery-half" id="batteryIcon"></i>
+            <div>
+              <span class="telemetry-label">Battery Level</span>
+              <strong id="batteryText">78% (Discharging)</strong>
+            </div>
+          </div>
+          <div class="telemetry-item">
+            <i class="fa-solid fa-gauge-high"></i>
+            <div>
+              <span class="telemetry-label">Current Speed</span>
+              <strong id="speedText">0 km/h (Stationary)</strong>
+            </div>
+          </div>
+          <div class="telemetry-item">
+            <i class="fa-solid fa-bullseye"></i>
+            <div>
+              <span class="telemetry-label">GPS Accuracy</span>
+              <strong id="accuracyText">± 6.4 meters</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Remote Controls & Rules -->
+      <section class="card-column">
+        <!-- Quick Actions & Screen Time Card -->
+        <div class="card control-card">
+          <div class="card-header">
+            <div class="header-title">
+              <i class="fa-solid fa-sliders"></i>
+              <h3>Device Protection & Remote Lock</h3>
+            </div>
+          </div>
+
+          <div class="quick-lock-box">
+            <div class="lock-status-info">
+              <div class="lock-icon" id="lockStatusIcon">
+                <i class="fa-solid fa-lock-open"></i>
+              </div>
+              <div>
+                <h4 id="lockStatusHeading">Device Unlocked</h4>
+                <p id="lockStatusSub">Child has access to permitted apps</p>
+              </div>
+            </div>
+            <button id="btnToggleLock" class="btn btn-danger">
+              <i class="fa-solid fa-lock"></i> Lock Device Now
+            </button>
+          </div>
+
+          <hr class="divider" />
+
+          <!-- Screen Time Section -->
+          <div class="screen-time-section">
+            <div class="section-title-row">
+              <h4><i class="fa-regular fa-clock"></i> Screen Time Today</h4>
+              <span class="time-stat" id="screenTimeUsage">55m / 120m</span>
+            </div>
+
+            <div class="progress-bar-container">
+              <div class="progress-bar" id="screenTimeProgress" style="width: 45%;"></div>
+            </div>
+
+            <div class="limit-slider-box">
+              <label for="dailyLimitRange">Daily Limit: <strong id="limitValueDisplay">2 hours 00 mins</strong></label>
+              <input type="range" id="dailyLimitRange" min="30" max="360" step="15" value="120" />
+            </div>
+
+            <div class="bedtime-box">
+              <label class="checkbox-container">
+                <input type="checkbox" id="bedtimeToggle" checked />
+                <span class="checkmark"></span>
+                <span>Bedtime Downtime Lock: <strong>9:30 PM - 7:00 AM</strong></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- App & Web Blocking Policy Card -->
+        <div class="card rules-card">
+          <div class="card-header">
+            <div class="header-title">
+              <i class="fa-solid fa-ban"></i>
+              <h3>App & Web Content Filter</h3>
+            </div>
+          </div>
+
+          <!-- Tabs -->
+          <div class="tab-headers">
+            <button class="tab-btn active" data-tab="tab-apps"><i class="fa-brands fa-android"></i> Blocked Apps</button>
+            <button class="tab-btn" data-tab="tab-web"><i class="fa-solid fa-globe"></i> Blocked Websites</button>
+          </div>
+
+          <!-- Apps Tab -->
+          <div id="tab-apps" class="tab-pane active">
+            <div class="filter-list" id="appList">
+              <!-- Dynamically populated -->
+            </div>
+            <div class="add-rule-input">
+              <input type="text" id="customAppInput" placeholder="Add package (e.g. com.snapchat.android)" />
+              <button id="btnAddAppRule" class="btn btn-secondary">Block App</button>
+            </div>
+          </div>
+
+          <!-- Web Tab -->
+          <div id="tab-web" class="tab-pane">
+            <div class="filter-list" id="webList">
+              <!-- Dynamically populated -->
+            </div>
+            <div class="add-rule-input">
+              <input type="text" id="customWebInput" placeholder="Add domain (e.g. omegle.com)" />
+              <button id="btnAddWebRule" class="btn btn-secondary">Block Domain</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Embedded Child Device Simulator Panel (For Live Testing) -->
+    <aside class="simulator-drawer">
+      <div class="simulator-header">
+        <h4><i class="fa-solid fa-vial-virus"></i> Child Device Live Simulator</h4>
+        <button id="toggleSimulatorBtn" class="btn-sm"><i class="fa-solid fa-chevron-down"></i></button>
+      </div>
+      <div class="simulator-content" id="simulatorContent">
+        <p class="sim-note">Simulate real-time events triggered from the Android Child Client app:</p>
+        <div class="sim-btn-grid">
+          <button id="simBtnMove" class="btn btn-sm btn-outline"><i class="fa-solid fa-route"></i> Simulate GPS Movement</button>
+          <button id="simBtnBatteryDrop" class="btn btn-sm btn-outline"><i class="fa-solid fa-battery-quarter"></i> Drop Battery (-10%)</button>
+          <button id="simBtnCharging" class="btn btn-sm btn-outline"><i class="fa-solid fa-plug"></i> Toggle Charging</button>
+          <button id="simBtnSos" class="btn btn-sm btn-emergency"><i class="fa-solid fa-bell"></i> Trigger SOS Emergency Alert</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Pairing Modal -->
+    <div id="pairingModal" class="modal-overlay hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Pair New Android Child Device</h3>
+          <button id="btnCloseModal" class="btn-close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <p>On your child's phone, open the <strong>Guardian Child Client</strong> app and enter this 6-digit code:</p>
+          <div class="code-display" id="generatedCodeDisplay">G-4981</div>
+          <p class="code-timer"><i class="fa-regular fa-clock"></i> Code expires in 15 minutes</p>
+          <div class="steps-box">
+            <ol>
+              <li>Install <code>guardian-child.apk</code> on child's Android phone.</li>
+              <li>Grant Device Admin & Accessibility Service permissions.</li>
+              <li>Enter the pairing code above.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Parent Auth Modal (Login / Register) -->
+    <div id="authModal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="authModalTitle">Parent Login</h3>
+          <button id="btnCloseAuthModal" class="btn-close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div id="authErrorMsg" style="color: #ef4444; margin-bottom: 12px; display: none; font-size: 0.9rem;"></div>
+          <div style="margin-bottom: 12px;" id="nameFieldGroup" class="hidden">
+            <label style="display: block; font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 4px;">Parent Name</label>
+            <input type="text" id="authNameInput" placeholder="e.g. Sarah" style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary);" />
+          </div>
+          <div style="margin-bottom: 12px;">
+            <label style="display: block; font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 4px;">Email Address</label>
+            <input type="email" id="authEmailInput" placeholder="parent@example.com" style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary);" />
+          </div>
+          <div style="margin-bottom: 16px;">
+            <label style="display: block; font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 4px;">Password (min 6 characters)</label>
+            <input type="password" id="authPasswordInput" placeholder="Password" style="width: 100%; padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary);" />
+          </div>
+          <div style="display: flex; gap: 10px; margin-bottom: 12px;">
+            <button id="btnSubmitAuth" class="btn btn-primary" style="flex: 1;">Login</button>
+          </div>
+          <div style="text-align: center; font-size: 0.85rem;">
+            <span id="authTogglePrompt" style="color: var(--text-secondary);">Don't have an account?</span>
+            <a href="#" id="authToggleLink" style="color: var(--accent); margin-left: 6px; text-decoration: none;">Register here</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Leaflet & Socket.IO scripts -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
