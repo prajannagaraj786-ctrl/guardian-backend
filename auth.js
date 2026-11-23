@@ -115,77 +115,85 @@ function requireParentAuth(req, res, next) {
   next();
 }
 
-function requireChildAuth(req, res, next) {
-  const deviceId = req.params.id;
-  if (!deviceId) {
-    return res.status(400).json({ success: false, error: 'Device ID is required' });
-  }
+async function requireChildAuth(req, res, next) {
+  try {
+    const deviceId = req.params.id;
+    if (!deviceId) {
+      return res.status(400).json({ success: false, error: 'Device ID is required' });
+    }
 
-  const token = extractToken(req);
-  if (!token) {
-    return res.status(401).json({
-      success: false,
-      error: 'Unauthorized: Device token required'
-    });
-  }
+    const token = extractToken(req);
+    if (!token) {
+      return res.status(401).json({
+        success: false,
+        error: 'Unauthorized: Device token required'
+      });
+    }
 
-  const dev = db.getDeviceById(deviceId);
-  if (!dev) {
-    return res.status(404).json({ success: false, error: 'Device not found' });
-  }
+    const dev = await db.getDeviceById(deviceId);
+    if (!dev) {
+      return res.status(404).json({ success: false, error: 'Device not found' });
+    }
 
-  if (!dev.deviceToken || dev.deviceToken !== token) {
-    return res.status(401).json({
-      success: false,
-      error: 'Unauthorized: Invalid device token'
-    });
-  }
+    if (!dev.deviceToken || dev.deviceToken !== token) {
+      return res.status(401).json({
+        success: false,
+        error: 'Unauthorized: Invalid device token'
+      });
+    }
 
-  req.device = dev;
-  next();
+    req.device = dev;
+    next();
+  } catch (err) {
+    return res.status(500).json({ success: false, error: 'Internal server error' });
+  }
 }
 
-function requireDeviceOrParentAuth(req, res, next) {
-  const deviceId = req.params.id;
-  if (!deviceId) {
-    return res.status(400).json({ success: false, error: 'Device ID is required' });
-  }
+async function requireDeviceOrParentAuth(req, res, next) {
+  try {
+    const deviceId = req.params.id;
+    if (!deviceId) {
+      return res.status(400).json({ success: false, error: 'Device ID is required' });
+    }
 
-  const token = extractToken(req);
-  if (!token) {
+    const token = extractToken(req);
+    if (!token) {
+      return res.status(401).json({
+        success: false,
+        error: 'Unauthorized: Authentication token required'
+      });
+    }
+
+    const dev = await db.getDeviceById(deviceId);
+    if (!dev) {
+      return res.status(404).json({ success: false, error: 'Device not found' });
+    }
+
+    // Check 1: Valid Child Device Token
+    if (dev.deviceToken && dev.deviceToken === token) {
+      req.device = dev;
+      return next();
+    }
+
+    // Check 2: Valid Parent Token for the device owner
+    const parentPayload = verifyToken(token);
+    if (parentPayload && parentPayload.parentId && parentPayload.parentId === dev.parentId) {
+      req.parent = {
+        id: parentPayload.parentId,
+        email: parentPayload.email,
+        name: parentPayload.name
+      };
+      req.device = dev;
+      return next();
+    }
+
     return res.status(401).json({
       success: false,
-      error: 'Unauthorized: Authentication token required'
+      error: 'Unauthorized: Invalid token for this device'
     });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: 'Internal server error' });
   }
-
-  const dev = db.getDeviceById(deviceId);
-  if (!dev) {
-    return res.status(404).json({ success: false, error: 'Device not found' });
-  }
-
-  // Check 1: Valid Child Device Token
-  if (dev.deviceToken && dev.deviceToken === token) {
-    req.device = dev;
-    return next();
-  }
-
-  // Check 2: Valid Parent Token for the device owner
-  const parentPayload = verifyToken(token);
-  if (parentPayload && parentPayload.parentId && parentPayload.parentId === dev.parentId) {
-    req.parent = {
-      id: parentPayload.parentId,
-      email: parentPayload.email,
-      name: parentPayload.name
-    };
-    req.device = dev;
-    return next();
-  }
-
-  return res.status(401).json({
-    success: false,
-    error: 'Unauthorized: Invalid token for this device'
-  });
 }
 
 module.exports = {
