@@ -63,11 +63,11 @@ io.on('connection', (socket) => {
   console.log(`[Socket Connected] ID: ${socket.id}`);
 
   // Handshake to register identity
-  socket.on('identify', (data) => {
+  socket.on('identify', async (data) => {
     if (!data) return;
 
     if (data.role === 'CHILD' && data.deviceId) {
-      const dev = db.getDeviceById(data.deviceId);
+      const dev = await db.getDeviceById(data.deviceId);
       if (!dev) {
         socket.emit('auth_error', { message: 'Device not found' });
         return;
@@ -76,7 +76,7 @@ io.on('connection', (socket) => {
       const token = data.deviceToken || data.token;
       if (!token || token !== dev.deviceToken) {
         socket.emit('auth_error', { message: 'Unauthorized: Invalid or missing device token' });
-console.log('[Socket] Child rejected - invalid token: ' + data.deviceId + ' sent=' + (token ? String(token).slice(0,6) : 'NONE') + ' expected=' + (dev.deviceToken ? String(dev.deviceToken).slice(0,6) : 'NONE'));
+        console.log('[Socket] Child rejected - invalid token: ' + data.deviceId + ' sent=' + (token ? String(token).slice(0, 6) : 'NONE') + ' expected=' + (dev.deviceToken ? String(dev.deviceToken).slice(0, 6) : 'NONE'));
         return;
       }
 
@@ -88,7 +88,7 @@ console.log('[Socket] Child rejected - invalid token: ' + data.deviceId + ' sent
       if (dev.telemetry) {
         dev.telemetry.online = true;
         dev.telemetry.lastSeen = Date.now();
-        db.updateDeviceTelemetry(data.deviceId, dev.telemetry);
+        await db.updateDeviceTelemetry(data.deviceId, dev.telemetry);
       }
 
       if (dev.parentId) {
@@ -123,10 +123,10 @@ console.log('[Socket] Child rejected - invalid token: ' + data.deviceId + ' sent
   });
 
   // Real-time Child Telemetry (GPS + Battery Stream)
-  socket.on('child:telemetry', (payload) => {
+  socket.on('child:telemetry', async (payload) => {
     if (!payload || !payload.deviceId) return;
     const { deviceId, telemetry } = payload;
-    const dev = db.getDeviceById(deviceId);
+    const dev = await db.getDeviceById(deviceId);
     if (!dev) return;
 
     // Verify authorized sender (child socket with deviceId, or parent owning device)
@@ -145,8 +145,8 @@ console.log('[Socket] Child rejected - invalid token: ' + data.deviceId + ' sent
       lastSeen: Date.now()
     };
 
-    db.updateDeviceTelemetry(deviceId, updatedTelemetry);
-    db.saveTelemetryHistory(deviceId, updatedTelemetry);
+    await db.updateDeviceTelemetry(deviceId, updatedTelemetry);
+    await db.saveTelemetryHistory(deviceId, updatedTelemetry);
 
     // Broadcast to parent room and specific parent
     if (dev.parentId) {
@@ -162,10 +162,10 @@ console.log('[Socket] Child rejected - invalid token: ' + data.deviceId + ' sent
   });
 
   // Real-time SOS Alert from Child
-  socket.on('child:sos', (payload) => {
+  socket.on('child:sos', async (payload) => {
     if (!payload || !payload.deviceId) return;
     const { deviceId, location, battery } = payload;
-    const dev = db.getDeviceById(deviceId);
+    const dev = await db.getDeviceById(deviceId);
     if (!dev) return;
 
     // Verify authorized sender (child socket with deviceId, or parent owning device)
@@ -187,7 +187,7 @@ console.log('[Socket] Child rejected - invalid token: ' + data.deviceId + ' sent
       message: 'EMERGENCY SOS: Child requested immediate assistance!'
     };
 
-    db.saveSosAlert(alert);
+    await db.saveSosAlert(alert);
     console.log(`[EMERGENCY SOS ACTIVATED] Device: ${dev.name} (${deviceId})`);
 
     if (dev.parentId) {
@@ -197,10 +197,10 @@ console.log('[Socket] Child rejected - invalid token: ' + data.deviceId + ' sent
   });
 
   // Parent Remote Command (LOCK, UNLOCK, LIMIT, SIREN)
-  socket.on('parent:command', (cmd) => {
+  socket.on('parent:command', async (cmd) => {
     if (!cmd || !cmd.deviceId) return;
     const parentId = parentSockets.get(socket.id);
-    const dev = db.getDeviceById(cmd.deviceId);
+    const dev = await db.getDeviceById(cmd.deviceId);
     if (!dev) return;
 
     // Verify parent ownership if parentId is tracked
@@ -212,16 +212,16 @@ console.log('[Socket] Child rejected - invalid token: ' + data.deviceId + ' sent
     console.log(`[Parent Command] ${cmd.type} -> ${cmd.deviceId}`);
 
     if (cmd.type === 'LOCK_DEVICE') {
-      db.updateDeviceLock(cmd.deviceId, true);
+      await db.updateDeviceLock(cmd.deviceId, true);
       if (dev.telemetry) {
         dev.telemetry.isLocked = true;
-        db.updateDeviceTelemetry(cmd.deviceId, dev.telemetry);
+        await db.updateDeviceTelemetry(cmd.deviceId, dev.telemetry);
       }
     } else if (cmd.type === 'UNLOCK_DEVICE') {
-      db.updateDeviceLock(cmd.deviceId, false);
+      await db.updateDeviceLock(cmd.deviceId, false);
       if (dev.telemetry) {
         dev.telemetry.isLocked = false;
-        db.updateDeviceTelemetry(cmd.deviceId, dev.telemetry);
+        await db.updateDeviceTelemetry(cmd.deviceId, dev.telemetry);
       }
     }
 
@@ -229,7 +229,7 @@ console.log('[Socket] Child rejected - invalid token: ' + data.deviceId + ' sent
     io.to(`child:${cmd.deviceId}`).emit('child:execute_command', cmd);
 
     // Save in pending commands
-    db.savePendingCommand({
+    await db.savePendingCommand({
       commandId: cmd.commandId || ('cmd-' + Date.now()),
       deviceId: cmd.deviceId,
       type: cmd.type,
@@ -251,15 +251,15 @@ console.log('[Socket] Child rejected - invalid token: ' + data.deviceId + ' sent
     io.to('parents_room').emit('parent:command_ack', ack);
   });
 
-  socket.on('disconnect', () => {
+  socket.on('disconnect', async () => {
     for (const [deviceId, sockId] of childSockets.entries()) {
       if (sockId === socket.id) {
         childSockets.delete(deviceId);
-        const dev = db.getDeviceById(deviceId);
+        const dev = await db.getDeviceById(deviceId);
         if (dev && dev.telemetry) {
           dev.telemetry.online = false;
           dev.telemetry.lastSeen = Date.now();
-          db.updateDeviceTelemetry(deviceId, dev.telemetry);
+          await db.updateDeviceTelemetry(deviceId, dev.telemetry);
         }
         if (dev && dev.parentId) {
           io.to(`parent:${dev.parentId}`).emit('parent:device_status', {
@@ -285,7 +285,7 @@ console.log('[Socket] Child rejected - invalid token: ' + data.deviceId + ' sent
 // ==========================================
 
 // Register new Parent account
-app.post('/api/auth/register', (req, res) => {
+app.post('/api/auth/register', async (req, res) => {
   const { email, password, name } = req.body;
 
   if (!email || typeof email !== 'string' || !email.includes('@')) {
@@ -296,7 +296,7 @@ app.post('/api/auth/register', (req, res) => {
     return res.status(400).json({ success: false, error: 'Password must be at least 6 characters' });
   }
 
-  const existing = db.findParentByEmail(email);
+  const existing = await db.findParentByEmail(email);
   if (existing) {
     return res.status(409).json({ success: false, error: 'Email already registered' });
   }
@@ -306,7 +306,7 @@ app.post('/api/auth/register', (req, res) => {
   const parentId = 'parent-' + crypto.randomUUID();
   const createdAt = Date.now();
 
-  db.createParent({
+  await db.createParent({
     id: parentId,
     email: email.toLowerCase().trim(),
     passwordHash: hash,
@@ -334,14 +334,14 @@ app.post('/api/auth/register', (req, res) => {
 });
 
 // Login Parent account
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body;
 
   if (!email || !password) {
     return res.status(400).json({ success: false, error: 'Email and password are required' });
   }
 
-  const parent = db.findParentByEmail(email);
+  const parent = await db.findParentByEmail(email);
   if (!parent) {
     return res.status(401).json({ success: false, error: 'Invalid email or password' });
   }
@@ -382,14 +382,14 @@ app.get('/api/auth/me', auth.requireParentAuth, (req, res) => {
 // ==========================================
 
 // 1. Generate 6-Digit Pairing Code (Parent Only)
-app.post('/api/pair/generate', auth.requireParentAuth, (req, res) => {
+app.post('/api/pair/generate', auth.requireParentAuth, async (req, res) => {
   const { childName = "New Child's Phone" } = req.body;
   const num = Math.floor(1000 + Math.random() * 9000);
   const code = `G-${num}`;
   const parentId = req.parent.id;
   const expiresAt = Date.now() + 15 * 60 * 1000;
 
-  db.savePairingCode(code, parentId, childName, expiresAt);
+  await db.savePairingCode(code, parentId, childName, expiresAt);
 
   res.json({
     success: true,
@@ -399,13 +399,13 @@ app.post('/api/pair/generate', auth.requireParentAuth, (req, res) => {
 });
 
 // 2. List All Paired Devices for Current Parent (Parent Only)
-app.get('/api/devices', auth.requireParentAuth, (req, res) => {
-  const parentDevices = db.getDevicesByParentId(req.parent.id);
+app.get('/api/devices', auth.requireParentAuth, async (req, res) => {
+  const parentDevices = await db.getDevicesByParentId(req.parent.id);
 
   // Attach dynamic online status and active SOS
-  const result = parentDevices.map(d => {
+  const result = await Promise.all(parentDevices.map(async (d) => {
     const isSocketOnline = childSockets.has(d.id);
-    const activeSos = db.getActiveSosByDevice(d.id);
+    const activeSos = await db.getActiveSosByDevice(d.id);
     return {
       ...d,
       telemetry: d.telemetry ? {
@@ -414,7 +414,7 @@ app.get('/api/devices', auth.requireParentAuth, (req, res) => {
       } : null,
       activeSos: activeSos || null
     };
-  });
+  }));
 
   res.json({
     success: true,
@@ -423,14 +423,14 @@ app.get('/api/devices', auth.requireParentAuth, (req, res) => {
 });
 
 // 3. Get Single Device Details (Parent Only)
-app.get('/api/devices/:id', auth.requireParentAuth, (req, res) => {
-  const dev = db.getDeviceById(req.params.id);
+app.get('/api/devices/:id', auth.requireParentAuth, async (req, res) => {
+  const dev = await db.getDeviceById(req.params.id);
   if (!dev || dev.parentId !== req.parent.id) {
     return res.status(404).json({ success: false, error: 'Device not found' });
   }
 
   const isSocketOnline = childSockets.has(dev.id);
-  const activeSos = db.getActiveSosByDevice(dev.id);
+  const activeSos = await db.getActiveSosByDevice(dev.id);
 
   res.json({
     success: true,
@@ -446,20 +446,20 @@ app.get('/api/devices/:id', auth.requireParentAuth, (req, res) => {
 });
 
 // 4. Location and Telemetry History (Parent Only)
-app.get('/api/devices/:id/telemetry/history', auth.requireParentAuth, (req, res) => {
-  const dev = db.getDeviceById(req.params.id);
+app.get('/api/devices/:id/telemetry/history', auth.requireParentAuth, async (req, res) => {
+  const dev = await db.getDeviceById(req.params.id);
   if (!dev || dev.parentId !== req.parent.id) {
     return res.status(404).json({ success: false, error: 'Device not found' });
   }
 
-  const history = db.getTelemetryHistory(req.params.id, 50);
+  const history = await db.getTelemetryHistory(req.params.id, 50);
   res.json({ success: true, history });
 });
 
 // 5. Send Remote Command to Child (Parent Only)
-app.post('/api/devices/:id/command', auth.requireParentAuth, (req, res) => {
+app.post('/api/devices/:id/command', auth.requireParentAuth, async (req, res) => {
   const deviceId = req.params.id;
-  const dev = db.getDeviceById(deviceId);
+  const dev = await db.getDeviceById(deviceId);
   if (!dev || dev.parentId !== req.parent.id) {
     return res.status(404).json({ success: false, error: 'Device not found' });
   }
@@ -479,16 +479,16 @@ app.post('/api/devices/:id/command', auth.requireParentAuth, (req, res) => {
   };
 
   if (type === 'LOCK_DEVICE') {
-    db.updateDeviceLock(deviceId, true);
+    await db.updateDeviceLock(deviceId, true);
     if (dev.telemetry) {
       dev.telemetry.isLocked = true;
-      db.updateDeviceTelemetry(deviceId, dev.telemetry);
+      await db.updateDeviceTelemetry(deviceId, dev.telemetry);
     }
   } else if (type === 'UNLOCK_DEVICE') {
-    db.updateDeviceLock(deviceId, false);
+    await db.updateDeviceLock(deviceId, false);
     if (dev.telemetry) {
       dev.telemetry.isLocked = false;
-      db.updateDeviceTelemetry(deviceId, dev.telemetry);
+      await db.updateDeviceTelemetry(deviceId, dev.telemetry);
     }
   }
 
@@ -496,7 +496,7 @@ app.post('/api/devices/:id/command', auth.requireParentAuth, (req, res) => {
   io.to(`child:${deviceId}`).emit('child:execute_command', command);
 
   // Queue in store
-  db.savePendingCommand(command);
+  await db.savePendingCommand(command);
 
   // Broadcast to parent room
   io.to(`parent:${req.parent.id}`).emit('parent:telemetry_update', {
@@ -512,9 +512,9 @@ app.post('/api/devices/:id/command', auth.requireParentAuth, (req, res) => {
 });
 
 // 6. Update Restriction Policy (Parent Only)
-app.put('/api/devices/:id/policy', auth.requireParentAuth, (req, res) => {
+app.put('/api/devices/:id/policy', auth.requireParentAuth, async (req, res) => {
   const deviceId = req.params.id;
-  const dev = db.getDeviceById(deviceId);
+  const dev = await db.getDeviceById(deviceId);
   if (!dev || dev.parentId !== req.parent.id) {
     return res.status(404).json({ success: false, error: 'Device not found' });
   }
@@ -526,7 +526,7 @@ app.put('/api/devices/:id/policy', auth.requireParentAuth, (req, res) => {
     updatedAt: Date.now()
   };
 
-  db.updateDevicePolicy(deviceId, updatedPolicy);
+  await db.updateDevicePolicy(deviceId, updatedPolicy);
 
   const command = {
     commandId: 'policy-' + Date.now(),
@@ -537,24 +537,24 @@ app.put('/api/devices/:id/policy', auth.requireParentAuth, (req, res) => {
   };
 
   io.to(`child:${deviceId}`).emit('child:execute_command', command);
-  db.savePendingCommand(command);
+  await db.savePendingCommand(command);
 
   res.json({ success: true, policy: updatedPolicy });
 });
 
 // 7. Resolve Emergency SOS Alert (Parent Only)
-app.post('/api/sos/:alertId/resolve', auth.requireParentAuth, (req, res) => {
-  const alert = db.getActiveSosById(req.params.alertId);
+app.post('/api/sos/:alertId/resolve', auth.requireParentAuth, async (req, res) => {
+  const alert = await db.getActiveSosById(req.params.alertId);
   if (!alert) {
     return res.status(404).json({ success: false, error: 'Alert not found' });
   }
 
-  const dev = db.getDeviceById(alert.deviceId);
+  const dev = await db.getDeviceById(alert.deviceId);
   if (dev && dev.parentId !== req.parent.id) {
     return res.status(403).json({ success: false, error: 'Forbidden: Device does not belong to this parent' });
   }
 
-  db.resolveSosAlert(req.params.alertId);
+  await db.resolveSosAlert(req.params.alertId);
 
   if (dev && dev.parentId) {
     io.to(`parent:${dev.parentId}`).emit('parent:sos_resolved', { alertId: req.params.alertId });
@@ -569,13 +569,13 @@ app.post('/api/sos/:alertId/resolve', auth.requireParentAuth, (req, res) => {
 // ==========================================
 
 // Child Claims Pairing Code
-app.post('/api/pair/claim', (req, res) => {
+app.post('/api/pair/claim', async (req, res) => {
   const { code, deviceId, model, androidVersion } = req.body;
   if (!code || !deviceId) {
     return res.status(400).json({ success: false, error: 'Pairing code and deviceId are required' });
   }
 
-  const record = db.getPairingCode(code);
+  const record = await db.getPairingCode(code);
   if (!record || record.expiresAt < Date.now()) {
     return res.status(400).json({ success: false, error: 'Invalid or expired pairing code' });
   }
@@ -619,8 +619,8 @@ app.post('/api/pair/claim', (req, res) => {
     activeSos: null
   };
 
-  db.saveDevice(newDevice);
-  db.deletePairingCode(code);
+  await db.saveDevice(newDevice);
+  await db.deletePairingCode(code);
 
   io.to(`parent:${record.parentId}`).emit('parent:device_status', {
     deviceId,
@@ -642,9 +642,9 @@ app.post('/api/pair/claim', (req, res) => {
 });
 
 // Telemetry HTTP Ingestion (Child device - requires device token)
-app.post('/api/devices/:id/telemetry', auth.requireChildAuth, (req, res) => {
+app.post('/api/devices/:id/telemetry', auth.requireChildAuth, async (req, res) => {
   const deviceId = req.params.id;
-  const dev = req.device || db.getDeviceById(deviceId);
+  const dev = req.device || (await db.getDeviceById(deviceId));
   if (!dev) {
     return res.status(404).json({ success: false, error: 'Device not found' });
   }
@@ -657,8 +657,8 @@ app.post('/api/devices/:id/telemetry', auth.requireChildAuth, (req, res) => {
     lastSeen: Date.now()
   };
 
-  db.updateDeviceTelemetry(deviceId, updatedTelemetry);
-  db.saveTelemetryHistory(deviceId, updatedTelemetry);
+  await db.updateDeviceTelemetry(deviceId, updatedTelemetry);
+  await db.saveTelemetryHistory(deviceId, updatedTelemetry);
 
   if (dev.parentId) {
     io.to(`parent:${dev.parentId}`).emit('parent:telemetry_update', {
@@ -675,19 +675,19 @@ app.post('/api/devices/:id/telemetry', auth.requireChildAuth, (req, res) => {
 });
 
 // Pending Commands for Child Polling (Child device - requires device token)
-app.get('/api/devices/:id/commands/pending', auth.requireChildAuth, (req, res) => {
-  const list = db.getPendingCommands(req.params.id);
+app.get('/api/devices/:id/commands/pending', auth.requireChildAuth, async (req, res) => {
+  const list = await db.getPendingCommands(req.params.id);
   // Clear delivered pending commands
   for (const cmd of list) {
-    db.deletePendingCommand(cmd.commandId);
+    await db.deletePendingCommand(cmd.commandId);
   }
   res.json({ success: true, commands: list });
 });
 
 // SOS Emergency Trigger (Child device - requires device token)
-app.post('/api/devices/:id/sos', auth.requireChildAuth, (req, res) => {
+app.post('/api/devices/:id/sos', auth.requireChildAuth, async (req, res) => {
   const deviceId = req.params.id;
-  const dev = req.device || db.getDeviceById(deviceId);
+  const dev = req.device || (await db.getDeviceById(deviceId));
   if (!dev) {
     return res.status(404).json({ success: false, error: 'Device not found' });
   }
@@ -703,7 +703,7 @@ app.post('/api/devices/:id/sos', auth.requireChildAuth, (req, res) => {
     message: 'EMERGENCY SOS: Child triggered emergency alert!'
   };
 
-  db.saveSosAlert(alert);
+  await db.saveSosAlert(alert);
 
   if (dev.parentId) {
     io.to(`parent:${dev.parentId}`).emit('parent:sos_alert', alert);
@@ -714,8 +714,8 @@ app.post('/api/devices/:id/sos', auth.requireChildAuth, (req, res) => {
 });
 
 // Read Restriction Policy (Requires Device Token or Parent Token)
-app.get('/api/devices/:id/policy', auth.requireDeviceOrParentAuth, (req, res) => {
-  const dev = req.device || db.getDeviceById(req.params.id);
+app.get('/api/devices/:id/policy', auth.requireDeviceOrParentAuth, async (req, res) => {
+  const dev = req.device || (await db.getDeviceById(req.params.id));
   if (!dev) {
     return res.status(404).json({ success: false, error: 'Device not found' });
   }
@@ -723,9 +723,9 @@ app.get('/api/devices/:id/policy', auth.requireDeviceOrParentAuth, (req, res) =>
 });
 
 // Periodic cleanup of expired pairing codes
-setInterval(() => {
+setInterval(async () => {
   try {
-    db.cleanupExpiredCodes();
+    await db.cleanupExpiredCodes();
   } catch (err) {
     // ignore cleanup errors
   }
