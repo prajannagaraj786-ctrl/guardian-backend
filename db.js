@@ -186,6 +186,12 @@ const dbOps = {
       updatedAt: Date.now()
     }, { merge: true });
   },
+    async deleteDevice(deviceId) {
+    if (!deviceId) return;
+    await firestore.collection('devices').doc(deviceId).delete();
+    await firestore.collection('policies').doc(deviceId).delete();
+    await firestore.collection('telemetry').doc(deviceId).delete();
+  },
 
   async savePairingCode(code, parentId, childName, expiresAt) {
     const data = {
