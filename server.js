@@ -444,6 +444,16 @@ app.get('/api/devices/:id', auth.requireParentAuth, async (req, res) => {
     }
   });
 });
+// 3b. Remove Device / Cancel Supervision (Parent Only)
+app.delete('/api/devices/:id', auth.requireParentAuth, async (req, res) => {
+  const dev = await db.getDeviceById(req.params.id);
+  if (!dev || dev.parentId !== req.parent.id) {
+    return res.status(404).json({ success: false, error: 'Device not found' });
+  }
+
+  await db.deleteDevice(req.params.id);
+  res.json({ success: true });
+});
 
 // 4. Location and Telemetry History (Parent Only)
 app.get('/api/devices/:id/telemetry/history', auth.requireParentAuth, async (req, res) => {
